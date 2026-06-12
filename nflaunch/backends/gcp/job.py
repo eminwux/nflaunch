@@ -33,6 +33,32 @@ def sanitize_gcp_label(value: str) -> str:
     return value
 
 
+GCP_JOB_ID_MAX_LENGTH = 63
+
+
+def sanitize_gcp_job_id(value: str) -> str:
+    """Return a GCP Batch-compatible job ID derived from `value`.
+
+    Batch job IDs may only contain lowercase letters, numbers, and dashes, must
+    start with a lowercase letter, end with an alphanumeric character, and be at
+    most 63 characters long. Callers are expected to pass a value with a
+    letter-based prefix (e.g. `nf-runner-...`), which satisfies the leading-letter
+    rule after sanitization. When the value must be truncated, the last
+    dash-separated token (the unique run suffix) is preserved.
+    """
+    value = sanitize_gcp_label(value)
+
+    if len(value) > GCP_JOB_ID_MAX_LENGTH:
+        head, _, suffix = value.rpartition("-")
+        if head:
+            keep = GCP_JOB_ID_MAX_LENGTH - len(suffix) - 1
+            value = f"{head[:keep].rstrip('-')}-{suffix}"
+        else:
+            value = value[:GCP_JOB_ID_MAX_LENGTH]
+
+    return value
+
+
 @dataclass(kw_only=True)
 class GCPJobConfig(JobConfig):
     """
@@ -61,6 +87,7 @@ class GCPJobConfig(JobConfig):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        self.job_id = sanitize_gcp_job_id(self.job_id)
         cpu_count = os.cpu_count() or 1
         pipeline_path = Path(self.pipeline_name)
         self.upload_max_workers = self.upload_max_workers or cpu_count
